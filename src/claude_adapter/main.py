@@ -37,6 +37,20 @@ def upstream_error(exc: Exception):
     return status, kind, "Upstream request failed"
 
 
+def log_upstream_error(exc: Exception):
+    # Exception messages and response bodies may contain credentials or prompts.
+    chain = []
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen and len(chain) < 8:
+        seen.add(id(current))
+        chain.append(type(current).__name__)
+        current = current.__cause__ or current.__context__
+    status = getattr(exc, "status_code", None)
+    logger.warning("Upstream request failed: status=%s error_chain=%s",
+                   status if isinstance(status, int) else "unknown", chain)
+
+
 def create_app(config: Config, backend=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -119,14 +133,15 @@ def create_app(config: Config, backend=None) -> FastAPI:
         if unsupported:
             # Log only known parameter names: arbitrary keys may contain private data.
             known = {"thinking", "output_config", "output_format", "context_management", "container",
-                     "mcp_servers", "service_tier", "speed", "stream_options", "inference_geo"}
+                     "mcp_servers", "service_tier", "speed", "stream_options", "inference_geo",
+                     "cache_control", "compaction", "reasoning_effort", "safeguards", "thread", "diagnostics"}
             logger.warning("Unsupported request parameters: known=%s other_count=%d",
                            sorted(unsupported & known), len(unsupported - known))
             return error(400, "invalid_request_error", "Unsupported request parameter")
         try:
             response = await request.app.state.backend.messages(model, payload)
         except Exception as exc:
-            logger.warning("Upstream request failed (%s)", type(exc).__name__)
+            log_upstream_error(exc)
             return error(*upstream_error(exc))
         if not body.stream:
             result = response.model_dump(exclude_none=True) if hasattr(response, "model_dump") else dict(response)
@@ -144,7 +159,7 @@ def create_app(config: Config, backend=None) -> FastAPI:
                         data = event.model_dump(exclude_none=True) if hasattr(event, "model_dump") else dict(event)
                         yield f"event: {data['type']}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
             except Exception as exc:
-                logger.warning("Upstream stream failed (%s)", type(exc).__name__)
+                log_upstream_error(exc)
                 _, kind, message = upstream_error(exc)
                 data = json.dumps({"type": "error", "error": {"type": kind, "message": message}})
                 yield f"event: error\ndata: {data}\n\n".encode()

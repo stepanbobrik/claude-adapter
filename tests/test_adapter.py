@@ -84,13 +84,15 @@ def test_streaming_and_tool_result(app):
 
 
 @pytest.mark.parametrize("status", [401, 403, 429, 500])
-def test_upstream_errors(app, status):
+def test_upstream_errors(app, status, caplog):
     with TestClient(app) as client:
         app.state.backend.clients["test"]._transport = httpx.MockTransport(
             lambda request: httpx.Response(status, json={"error": {"message": "secret upstream detail", "type": "error"}}))
         response = client.post("/v1/messages", json={"model": "test", "max_tokens": 3, "messages": [{"role": "user", "content": "hi"}]})
     assert response.status_code == status
     assert "secret upstream detail" not in response.text
+    assert f"status={status}" in caplog.text
+    assert "secret upstream detail" not in caplog.text
 
 
 def test_multiple_tool_calls_and_followup(app):
