@@ -22,6 +22,10 @@ uv run claude-adapter --config litellm.local.yaml --host 127.0.0.1 --port 4000
 
 ## Claude Code
 
+Для постоянной настройки используйте пример `claude.settings.example.json`: перенесите его секцию `env` в `~/.claude/settings.json` для всех проектов или в `.claude/settings.local.json` для текущего проекта, сохранив существующие настройки. Имя модели должно совпадать с `model_name` в конфигурации адаптера. Если задан `CLAUDE_ADAPTER_API_KEY`, укажите его значение вместо `local` в личном конфиге, не сохраняя секрет в репозиторий.
+
+Настройку также можно задать переменными окружения перед запуском:
+
 ```bash
 unset ANTHROPIC_API_KEY
 export ANTHROPIC_BASE_URL="http://127.0.0.1:4000"
