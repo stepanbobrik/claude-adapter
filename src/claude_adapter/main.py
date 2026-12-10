@@ -75,6 +75,8 @@ def create_app(config: Config, backend=None) -> FastAPI:
                 value = issue.get("input")
                 shape = ("null" if value is None else "object" if isinstance(value, dict)
                          else "array" if isinstance(value, list) else "string" if isinstance(value, str)
+                         else "bytes" if isinstance(value, bytes) else "boolean" if isinstance(value, bool)
+                         else "number" if isinstance(value, (int, float))
                          else "other")
                 issues.append((field, kind, shape))
             else:
@@ -113,7 +115,13 @@ def create_app(config: Config, backend=None) -> FastAPI:
         payload = body.model_dump(exclude_none=True)
         # Do not silently drop unsupported extensions that can alter semantics or trigger SDK side effects.
         supported = {"model", "max_tokens", "messages", "stream", "system", "temperature", "stop_sequences", "tools", "tool_choice", "top_p", "top_k", "metadata"}
-        if set(payload) - supported:
+        unsupported = set(payload) - supported
+        if unsupported:
+            # Log only known parameter names: arbitrary keys may contain private data.
+            known = {"thinking", "output_config", "output_format", "context_management", "container",
+                     "mcp_servers", "service_tier", "speed", "stream_options", "inference_geo"}
+            logger.warning("Unsupported request parameters: known=%s other_count=%d",
+                           sorted(unsupported & known), len(unsupported - known))
             return error(400, "invalid_request_error", "Unsupported request parameter")
         try:
             response = await request.app.state.backend.messages(model, payload)

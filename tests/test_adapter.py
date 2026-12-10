@@ -167,3 +167,24 @@ def test_invalid_request_logs_shape_without_value(app, caplog):
     assert "model_attributes_type" in caplog.text
     assert "string" in caplog.text
     assert "secret" not in caplog.text
+
+
+def test_invalid_content_type_logs_bytes_without_body(app, caplog):
+    with TestClient(app) as client:
+        response = client.post("/v1/messages", content='{"model":"secret"}', headers={"content-type": "text/plain"})
+    assert response.status_code == 400
+    assert "model_attributes_type" in caplog.text
+    assert "bytes" in caplog.text
+    assert "secret" not in caplog.text
+
+
+def test_unsupported_parameters_logged_without_values(app, caplog):
+    with TestClient(app) as client:
+        response = client.post("/v1/messages", json={"model": "test", "max_tokens": 30,
+            "messages": [{"role": "user", "content": "sensitive prompt"}],
+            "thinking": {"type": "enabled", "secret": "private"}, "sensitive key": "private"})
+    assert response.status_code == 400
+    assert "thinking" in caplog.text
+    assert "other_count=1" in caplog.text
+    assert "sensitive" not in caplog.text
+    assert "private" not in caplog.text
