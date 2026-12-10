@@ -190,3 +190,41 @@ def test_unsupported_parameters_logged_without_values(app, caplog):
     assert "other_count=1" in caplog.text
     assert "sensitive" not in caplog.text
     assert "private" not in caplog.text
+
+
+def test_api_key_model_uses_system_ca_without_client_certificate(monkeypatch):
+    monkeypatch.setenv("TEST_GATEWAY_KEY", "test-secret")
+    def no_mtls(settings):
+        raise AssertionError("API-key-only models must not load a client certificate")
+    monkeypatch.setattr("claude_adapter.backend.make_ssl_context", no_mtls)
+    config = Config.model_validate({"model_list": [{"model_name": "key-model", "litellm_params": {
+        "model": "openai/test-model", "api_base": "https://gateway.invalid/v1", "api_key_env": "TEST_GATEWAY_KEY"}}],
+        "request_settings": {"max_retries": 0}})
+    app = create_app(config)
+    def upstream(request):
+        assert request.headers["authorization"] == "Bearer test-secret"
+        return httpx.Response(200, json={"id": "chatcmpl-test", "object": "chat.completion", "created": 1,
+            "model": "test-model", "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+    with TestClient(app) as client:
+        tls_context = app.state.backend.clients["key-model"]._transport._pool._ssl_context
+        assert tls_context.verify_mode == ssl.CERT_REQUIRED
+        assert tls_context.check_hostname
+        app.state.backend.clients["key-model"]._transport = httpx.MockTransport(upstream)
+        response = client.post("/v1/messages", json={"model": "key-model", "max_tokens": 3,
+            "messages": [{"role": "user", "content": "hi"}]})
+    assert response.status_code == 200, response.text
+
+
+def test_mixed_models_use_separate_tls_contexts(monkeypatch):
+    monkeypatch.setenv("TEST_GATEWAY_KEY", "test-secret")
+    mtls_context = ssl.create_default_context()
+    monkeypatch.setattr("claude_adapter.backend.make_ssl_context", lambda settings: mtls_context)
+    config = Config.model_validate({"model_list": [
+        {"model_name": "mtls", "litellm_params": {"model": "openai/a", "api_base": "https://one.invalid/v1"}},
+        {"model_name": "key", "litellm_params": {"model": "openai/b", "api_base": "https://two.invalid/v1", "api_key_env": "TEST_GATEWAY_KEY"}}],
+        "litellm_settings": {"ssl_certificate": "client.pem", "ssl_verify": "ca.pem"}})
+    with TestClient(create_app(config)) as client:
+        clients = client.app.state.backend.clients
+        assert clients["mtls"]._transport._pool._ssl_context is mtls_context
+        assert clients["key"]._transport._pool._ssl_context is not mtls_context

@@ -1,4 +1,5 @@
 import os
+import ssl
 from urllib.parse import urlsplit
 
 # These must be set before LiteLLM is imported.
@@ -23,7 +24,8 @@ class Backend:
         self.config = config
         self.clients: dict[str, httpx.AsyncClient] = {}
         self.sdk_clients: dict[str, AsyncOpenAI] = {}
-        context = make_ssl_context(config.litellm_settings)
+        mtls_context = None
+        key_context = None
         for model in config.model_list:
             params = model.litellm_params
             target = urlsplit(params.api_base)
@@ -32,6 +34,14 @@ class Backend:
             key = os.environ.get(params.api_key_env, "") if params.api_key_env else ""
             if params.api_key_env and not key:
                 raise ValueError(f"Environment variable {params.api_key_env} is not set")
+            if params.api_key_env:
+                if key_context is None:
+                    key_context = ssl.create_default_context()
+                context = key_context
+            else:
+                if mtls_context is None:
+                    mtls_context = make_ssl_context(config.litellm_settings)
+                context = mtls_context
 
             async def guard(request: httpx.Request, *, host=target.hostname, port=target.port or 443,
                             path=expected_path, send_auth=bool(key)):

@@ -36,9 +36,9 @@ class Model(StrictModel):
 
 
 class LiteLLMSettings(StrictModel):
-    ssl_certificate: Path
+    ssl_certificate: Path | None = None
     ssl_key: Path | None = None
-    ssl_verify: Path
+    ssl_verify: Path | None = None
     drop_params: bool = True
     telemetry: bool = False
 
@@ -70,7 +70,7 @@ class Logging(StrictModel):
 class Config(StrictModel):
     server: Server = Field(default_factory=Server)
     model_list: list[Model] = Field(min_length=1)
-    litellm_settings: LiteLLMSettings
+    litellm_settings: LiteLLMSettings = Field(default_factory=LiteLLMSettings)
     request_settings: RequestSettings = Field(default_factory=RequestSettings)
     logging: Logging = Field(default_factory=Logging)
 
@@ -79,6 +79,9 @@ class Config(StrictModel):
         names = [m.model_name for m in self.model_list]
         if len(set(names)) != len(names):
             raise ValueError("duplicate model_name")
+        if any(not model.litellm_params.api_key_env for model in self.model_list):
+            if not self.litellm_settings.ssl_certificate or not self.litellm_settings.ssl_verify:
+                raise ValueError("mTLS models require ssl_certificate and ssl_verify")
         return self
 
 
