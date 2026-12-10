@@ -70,7 +70,15 @@ def create_app(config: Config, backend=None) -> FastAPI:
         for issue in exc.errors():
             location = issue.get("loc", ())
             field = location[1] if len(location) > 1 and location[1] in known_fields else "request"
-            issues.append((field, issue.get("type", "validation_error")))
+            kind = issue.get("type", "validation_error")
+            if kind == "model_attributes_type":
+                value = issue.get("input")
+                shape = ("null" if value is None else "object" if isinstance(value, dict)
+                         else "array" if isinstance(value, list) else "string" if isinstance(value, str)
+                         else "other")
+                issues.append((field, kind, shape))
+            else:
+                issues.append((field, kind))
         logger.warning("Invalid request: path=%s validation=%s", request.url.path, issues)
         return error(400, "invalid_request_error", "Invalid request")
 

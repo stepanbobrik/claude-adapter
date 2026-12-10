@@ -158,3 +158,12 @@ def test_invalid_request_logs_validation_without_request_content(app, caplog):
     assert "max_tokens" in caplog.text
     assert "missing" in caplog.text
     assert "sensitive prompt" not in caplog.text
+
+
+def test_invalid_request_logs_shape_without_value(app, caplog):
+    with TestClient(app) as client:
+        response = client.post("/v1/messages", json='{"messages":"secret"}')
+    assert response.status_code == 400
+    assert "model_attributes_type" in caplog.text
+    assert "string" in caplog.text
+    assert "secret" not in caplog.text
