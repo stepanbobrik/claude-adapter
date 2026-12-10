@@ -149,3 +149,12 @@ def test_upstream_timeout(app):
         app.state.backend.clients["test"]._transport = httpx.MockTransport(timeout)
         response = client.post("/v1/messages", json={"model": "test", "max_tokens": 3, "messages": [{"role": "user", "content": "hi"}]})
     assert response.status_code == 408
+
+
+def test_invalid_request_logs_validation_without_request_content(app, caplog):
+    with TestClient(app) as client:
+        response = client.post("/v1/messages", json={"model": "test", "messages": [{"role": "user", "content": "sensitive prompt"}]})
+    assert response.status_code == 400
+    assert "max_tokens" in caplog.text
+    assert "missing" in caplog.text
+    assert "sensitive prompt" not in caplog.text

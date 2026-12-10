@@ -63,6 +63,15 @@ def create_app(config: Config, backend=None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
+        # Do not log Pydantic's input values, messages or arbitrary field names:
+        # they may contain prompt text or other private data.
+        known_fields = {"model", "max_tokens", "messages", "stream"}
+        issues = []
+        for issue in exc.errors():
+            location = issue.get("loc", ())
+            field = location[1] if len(location) > 1 and location[1] in known_fields else "request"
+            issues.append((field, issue.get("type", "validation_error")))
+        logger.warning("Invalid request: path=%s validation=%s", request.url.path, issues)
         return error(400, "invalid_request_error", "Invalid request")
 
     @app.get("/health")
@@ -79,11 +88,13 @@ def create_app(config: Config, backend=None) -> FastAPI:
         try:
             data = await request.json()
             if not isinstance(data, dict) or data.get("model") not in models or not isinstance(data.get("messages"), list):
+                logger.warning("Invalid count_tokens request: expected a configured model and messages list")
                 return error(400, "invalid_request_error", "Invalid model or messages")
             # Conservative byte-based estimate, no remote tokenizer or model metadata.
             text = json.dumps({k: data.get(k) for k in ("system", "messages", "tools")}, ensure_ascii=False)
             return {"input_tokens": max(1, len(text.encode("utf-8")) // 3)}
         except (ValueError, TypeError):
+            logger.warning("Invalid JSON in count_tokens request")
             return error(400, "invalid_request_error", "Invalid request")
 
     @app.post("/v1/messages")
