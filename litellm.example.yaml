@@ -1,0 +1,23 @@
+server:
+  host: 127.0.0.1
+  port: 4000
+model_list:
+  - model_name: MiniMax-M3
+    litellm_params:
+      model: openai/MiniMax-M3
+      api_base: https://corporate-gateway.example/v1
+      # api_key_env: CORPORATE_API_KEY
+litellm_settings:
+  ssl_certificate: .certs/gigachat-full.pem
+  # ssl_key: .certs/client.key  # for separate certificate and key
+  ssl_verify: .certs/ca-chain.pem
+  drop_params: true
+  telemetry: false
+request_settings:
+  connect_timeout: 15
+  read_timeout: 300
+  max_retries: 1
+logging:
+  level: INFO
+  log_request_body: false
+  log_response_body: false
